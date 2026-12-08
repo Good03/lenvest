@@ -1,0 +1,45 @@
+package history
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/shopspring/decimal"
+	"lenvest/internal/domain"
+	"lenvest/internal/fx"
+)
+
+func TestRecordReloadsChronologicalSamplesWithTheirOwnRates(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "sample history #1.sqlite")
+	at := time.Date(2026, 12, 8, 8, 0, 0, 0, time.UTC)
+	sample := func(at time.Time, rate int64) *Sample {
+		return &Sample{
+			At:     at,
+			Totals: []domain.Money{{Amount: decimal.NewFromInt(90), Currency: "RUB"}},
+			Rates: fx.Rates{RublesPerUnit: map[string]decimal.Decimal{
+				"RUB": decimal.NewFromInt(1), "EUR": decimal.NewFromInt(rate),
+			}},
+		}
+	}
+	for _, value := range []*Sample{sample(at.Add(time.Hour), 90), sample(at, 100), sample(at, 45)} {
+		if _, err := Record(ctx, path, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stored, err := Record(ctx, path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stored) != 2 || !stored[0].At.Equal(at) {
+		t.Fatalf("unexpected order or duplicate samples: %+v", stored)
+	}
+	for i, want := range []string{"0.9", "1"} {
+		value, ok := stored[i].Value("EUR")
+		if !ok || value.String() != want {
+			t.Errorf("snapshot %d: got %s, %v, want %s", i, value, ok, want)
+		}
+	}
+}

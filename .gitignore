@@ -1,0 +1,4 @@
+/lenvest
+/lenvest.exe
+.env
+/lenvest-history*.sqlite*
