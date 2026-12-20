@@ -14,6 +14,7 @@ import (
 	"lenvest/internal/domain"
 	"lenvest/internal/fx"
 	"lenvest/internal/history"
+	"lenvest/internal/report"
 	"lenvest/internal/service"
 )
 
@@ -47,6 +48,7 @@ type Model struct {
 	ratesErr, historyErr                       error
 	history                                    []history.Sample
 	currencyIndex                              int
+	report                                     report.Report
 	overviewLines, positionLines, historyLines []string
 }
 
@@ -223,45 +225,35 @@ func (m Model) rateStatus() string {
 }
 
 func (m *Model) rebuild() {
+	m.report = report.Build(report.Input{Snapshot: m.snapshot, Rates: m.rates, History: m.history}, m.currency())
 	m.historyLines = m.buildHistory()
 	m.overviewLines, m.positionLines = nil, nil
 	if m.snapshot.FetchedAt.IsZero() {
 		return
 	}
-	if len(m.snapshot.Accounts) == 0 {
+	if len(m.report.Accounts) == 0 {
 		m.overviewLines = []string{m.styles.section.Render("No open brokerage accounts")}
 		m.positionLines = []string{m.styles.section.Render("No positions")}
 		return
 	}
 
-	currency := m.currency()
-	var total decimal.Decimal
-	available := 0
-	accountValues := make([]*domain.Money, len(m.snapshot.Accounts))
-	for i, account := range m.snapshot.Accounts {
-		if value := m.rates.Convert(account.Total, currency); value != nil {
-			total = total.Add(value.Amount)
-			available++
-			accountValues[i] = value
-		}
-	}
+	currency := m.report.Currency
 	heading := "Portfolio value in " + currency
-	if available > 0 && available < len(m.snapshot.Accounts) {
+	if m.report.Partial {
 		heading = "Partial portfolio value in " + currency
 	}
 	m.overviewLines = append(m.overviewLines, m.styles.section.Render(heading))
-	if available == 0 {
+	if m.report.Total == nil {
 		m.overviewLines = append(m.overviewLines, m.styles.text.Render("  Unavailable"))
 	} else {
-		m.overviewLines = append(m.overviewLines, m.styles.text.Render("  "+total.StringFixed(2)+" "+currency))
+		m.overviewLines = append(m.overviewLines, m.styles.text.Render("  "+m.report.Total.StringFixed(2)+" "+currency))
 	}
 	m.overviewLines = append(m.overviewLines, "")
 	m.overviewLines = append(m.overviewLines, m.unrealizedSummary()...)
 	m.overviewLines = append(m.overviewLines, "", m.styles.section.Render("Accounts"))
-	previous := m.previousQuotes()
-	for i, account := range m.snapshot.Accounts {
+	for _, account := range m.report.Accounts {
 		name := accountName(account)
-		display := moneyText(account.Total, accountValues[i], false)
+		display := moneyText(account.Total, account.Value, false)
 		m.overviewLines = append(m.overviewLines, m.styles.text.Render("  "+display+" · "+name))
 		if len(account.Positions) == 0 {
 			continue
@@ -271,7 +263,7 @@ func (m *Model) rebuild() {
 		}
 		m.positionLines = append(m.positionLines, m.styles.section.Render(name))
 		for _, position := range account.Positions {
-			m.positionLines = append(m.positionLines, m.positionRows(account, position, previous)...)
+			m.positionLines = append(m.positionLines, m.positionRows(position)...)
 		}
 	}
 	if len(m.positionLines) == 0 {
@@ -279,15 +271,15 @@ func (m *Model) rebuild() {
 	}
 }
 
-func accountName(account domain.AccountPortfolio) string {
-	name := clean(account.Account.Name)
+func accountName(account report.Account) string {
+	name := clean(account.Name)
 	if name == "" {
-		name = clean(account.Account.ID)
+		name = clean(account.ID)
 	}
 	return account.Broker + " · " + name
 }
 
-func moneyText(original, converted *domain.Money, quote bool) string {
+func moneyText(original, converted *report.Money, quote bool) string {
 	if original == nil {
 		return "Unavailable"
 	}

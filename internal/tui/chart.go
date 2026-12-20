@@ -4,17 +4,18 @@ import (
 	"fmt"
 	"strings"
 
+	"time"
+
 	"github.com/shopspring/decimal"
-	"lenvest/internal/history"
 )
 
 func (m Model) buildHistory() []string {
-	currency := m.currency()
+	currency := m.report.Currency
 	lines := []string{"Portfolio value over time · " + currency}
 	if m.historyErr != nil {
 		lines = append(lines, "  History storage unavailable")
 	}
-	if len(m.history) == 0 {
+	if len(m.report.History) == 0 {
 		if m.loading {
 			return lines
 		}
@@ -22,13 +23,13 @@ func (m Model) buildHistory() []string {
 	}
 
 	type point struct {
-		sample history.Sample
-		value  decimal.Decimal
+		at    time.Time
+		value decimal.Decimal
 	}
 	var points []point
-	for _, sample := range m.history {
-		if value, ok := sample.Value(currency); ok {
-			points = append(points, point{sample, value})
+	for _, sample := range m.report.History {
+		if sample.Value != nil {
+			points = append(points, point{sample.At, *sample.Value})
 		}
 	}
 	if len(points) == 0 {
@@ -36,9 +37,9 @@ func (m Model) buildHistory() []string {
 	}
 
 	last := points[len(points)-1]
-	lines = append(lines, "  Latest  "+last.value.StringFixed(2)+" "+currency+" · "+last.sample.At.Local().Format("02 Jan, 15:04"))
-	if len(points) != len(m.history) {
-		lines = append(lines, fmt.Sprintf("  %d snapshots have no %s value", len(m.history)-len(points), currency))
+	lines = append(lines, "  Latest  "+last.value.StringFixed(2)+" "+currency+" · "+last.at.Local().Format("02 Jan, 15:04"))
+	if len(points) != len(m.report.History) {
+		lines = append(lines, fmt.Sprintf("  %d snapshots have no %s value", len(m.report.History)-len(points), currency))
 	}
 	if len(points) == 1 {
 		return append(lines, "  Refresh again to add a second point")
@@ -59,13 +60,13 @@ func (m Model) buildHistory() []string {
 	for i := range grid {
 		grid[i] = []rune(strings.Repeat(" ", width))
 	}
-	start, end := m.history[0].At, m.history[len(m.history)-1].At
+	start, end := m.report.History[0].At, m.report.History[len(m.report.History)-1].At
 	elapsed := end.Sub(start).Milliseconds()
 	span := high.Sub(low)
 	for _, p := range points {
 		x, y := width-1, rows/2
 		if elapsed > 0 {
-			x = int(p.sample.At.Sub(start).Milliseconds() * int64(width-1) / elapsed)
+			x = int(p.at.Sub(start).Milliseconds() * int64(width-1) / elapsed)
 		}
 		if !span.IsZero() {
 			y = int(high.Sub(p.value).Mul(decimal.NewFromInt(int64(rows-1))).DivRound(span, 0).IntPart())
