@@ -29,6 +29,8 @@ type Money struct {
 type Report struct {
 	Currency  string    `json:"currency"`
 	FetchedAt time.Time `json:"fetched_at"`
+	// RatesDate is the date of the exchange rates used; zero for the demo's fictional rates.
+	RatesDate time.Time `json:"rates_date,omitzero"`
 	// Total is nil when no account total could be converted.
 	Total *decimal.Decimal `json:"total"`
 	// Partial is true when a broker failed or only some account totals were converted.
@@ -36,7 +38,7 @@ type Report struct {
 	Failures   []Failure      `json:"failures"`
 	Unrealized Unrealized     `json:"unrealized_pl"`
 	Accounts   []Account      `json:"accounts"`
-	History    []HistoryPoint `json:"history"`
+	History    []HistoryPoint `json:"history,omitempty"`
 }
 
 // Failure names a broker whose accounts are missing from the report.
@@ -63,7 +65,7 @@ type Account struct {
 	// Total is the broker-reported value; Value is Total in the reporting currency, nil without a rate.
 	Total     *Money     `json:"total"`
 	Value     *Money     `json:"value"`
-	Positions []Position `json:"positions"`
+	Positions []Position `json:"positions,omitempty"`
 }
 
 type Position struct {
@@ -90,7 +92,7 @@ type HistoryPoint struct {
 
 // Build values the input in currency.
 func Build(in Input, currency string) Report {
-	r := Report{Currency: currency, FetchedAt: in.Snapshot.FetchedAt}
+	r := Report{Currency: currency, FetchedAt: in.Snapshot.FetchedAt, RatesDate: in.Rates.Date, Failures: []Failure{}}
 	for _, failure := range in.Snapshot.Failures {
 		r.Failures = append(r.Failures, Failure{Broker: failure.Broker, Error: failure.Err.Error()})
 	}
