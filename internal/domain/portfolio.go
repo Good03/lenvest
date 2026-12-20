@@ -29,6 +29,8 @@ type Position struct {
 	Symbol       string
 	Quantity     decimal.Decimal
 	Price        *Money
+	// AveragePrice is the average cost per unit, set for stock and ETF positions when the broker reports it.
+	AveragePrice *Money
 	Equity       bool
 	UnrealizedPL *Money
 }
@@ -44,7 +46,15 @@ type AccountPortfolio struct {
 	Portfolio
 }
 
+// Failure records a broker whose data is missing from a snapshot.
+type Failure struct {
+	Broker string
+	Err    error
+}
+
 type Snapshot struct {
-	Accounts  []AccountPortfolio
+	Accounts []AccountPortfolio
+	// Failures lists brokers that could not be read; the snapshot holds the others.
+	Failures  []Failure
 	FetchedAt time.Time
 }

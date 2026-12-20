@@ -73,3 +73,18 @@ func TestRefreshFailurePreservesPortfolioAndLabelsMissingRates(t *testing.T) {
 		}
 	}
 }
+
+func TestBrokerFailureShowsPartialWarning(t *testing.T) {
+	model := New(context.Background(), nil, "Test")
+	snapshot := domain.Snapshot{FetchedAt: time.Now(),
+		Accounts: []domain.AccountPortfolio{{Broker: "T-Investments", Portfolio: domain.Portfolio{Total: &domain.Money{Amount: decimal.NewFromInt(35), Currency: "EUR"}}}},
+		Failures: []domain.Failure{{Broker: "IBKR", Err: errors.New("Gateway connection closed")}},
+	}
+	loaded, _ := model.Update(refreshResult{data: service.DashboardData{Snapshot: snapshot}})
+	view := ansi.Strip(loaded.View().Content)
+	for _, want := range []string{"Partial portfolio value in EUR", "35.00 EUR", "IBKR unavailable: Gateway connection closed"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("missing %q in view:\n%s", want, view)
+		}
+	}
+}

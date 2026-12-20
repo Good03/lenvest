@@ -18,7 +18,7 @@ go run ./cmd/lenvest -source tinvest
 
 Use `-source tinvest-sandbox` for an existing sandbox account. Lenvest lists open, accessible accounts and reads their portfolios over TLS gRPC. Overview totals, account balances, and position prices use the selected reporting currency. Live conversion uses dated [Bank of Russia reference rates](https://www.cbr.ru/eng/currency_base/daily/). If a rate is unavailable, the original amount stays visible and a partial portfolio total is labeled.
 
-The History chart plots portfolio values at the time of each refresh, including the first load. Each point uses the reference rates saved with that snapshot. Lenvest stores live history locally in `lenvest-history.sqlite` in the working directory. Sandbox history uses `lenvest-history-sandbox.sqlite`. The chart displays the latest 120 saved snapshots, with two convertible snapshots needed to draw the plot. The demo uses fictional rates and history.
+The History chart plots portfolio values at the time of each refresh, including the first load. Each point uses the reference rates saved with that snapshot. Lenvest stores live history locally in `lenvest-history.sqlite` in the data directory, which is the working directory unless you pass `-data-dir` or set `LENVEST_DATA_DIR`. The `.env` file is read from the same directory. Sandbox history uses `lenvest-history-sandbox.sqlite`. The chart displays the latest 120 saved snapshots, with two convertible snapshots needed to draw the plot. The demo uses fictional rates and history.
 
 Lenvest embeds the Russian Trusted Root CA for the T-Investments TLS connection. T-Bank documents this requirement in its [connection guide](https://developer.tbank.ru/invest/intro/developer/network). The bundled [certificate](https://crt.sh/?id=6316640888) has SHA-256 fingerprint `D26D2D0231B7C39F92CC738512BA54103519E4405D68B5BD703E9788CA8ECF31`.
 
@@ -34,7 +34,7 @@ Sign in to IB Gateway on the same machine and leave it running. In the Gateway A
 .\lenvest.exe -source combined -ibkr-port 4001
 ```
 
-The default port is 4002 for IB Gateway paper trading. For TWS, set the configured socket port, usually 7497 for paper or 7496 for live. Use `-ibkr-client-id` if another application uses the default ID of 1. Combined mode uses the T-Investments token and the selected IBKR session. History files for IBKR and combined mode are separate for each source and port. Lenvest reads the account's net liquidation value and the positions and prices reported by IBKR.
+The default port is 4002 for IB Gateway paper trading. For TWS, set the configured socket port, usually 7497 for paper or 7496 for live. Use `-ibkr-client-id` if another application uses the default ID of 1. Combined mode uses the T-Investments token and the selected IBKR session. History files for IBKR and combined mode are separate for each source and port. Lenvest reads the account's net liquidation value and the positions and prices reported by IBKR. In combined mode, if one broker cannot be reached, Lenvest still shows the other one, labels the total as partial, and names the missing broker in the status line. Partial totals are not saved to history.
 
 ## Analytics
 

@@ -2,6 +2,7 @@ package report
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -82,5 +83,16 @@ func TestBuildWithoutRatesHasNoTotal(t *testing.T) {
 	r := Build(Input{Snapshot: domain.Snapshot{Accounts: []domain.AccountPortfolio{{Portfolio: domain.Portfolio{Total: usd(5)}}}}}, "EUR")
 	if r.Total != nil || r.Partial {
 		t.Errorf("got total %v partial %v, want none", r.Total, r.Partial)
+	}
+}
+
+func TestBuildMarksBrokerFailuresAsPartial(t *testing.T) {
+	rates := fx.Rates{RublesPerUnit: map[string]decimal.Decimal{"USD": decimal.NewFromInt(80), "EUR": decimal.NewFromInt(100)}}
+	r := Build(Input{Rates: rates, Snapshot: domain.Snapshot{
+		Accounts: []domain.AccountPortfolio{{Portfolio: domain.Portfolio{Total: usd(5)}}},
+		Failures: []domain.Failure{{Broker: "IBKR", Err: errors.New("Gateway connection closed")}},
+	}}, "USD")
+	if !r.Partial || len(r.Failures) != 1 || r.Failures[0].Broker != "IBKR" || r.Failures[0].Error != "Gateway connection closed" {
+		t.Errorf("failure not reported: partial=%v %+v", r.Partial, r.Failures)
 	}
 }

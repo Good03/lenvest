@@ -128,6 +128,7 @@ func (c *callbacks) UpdatePortfolio(contract *ibapi.Contract, quantity ibapi.Dec
 		// quantity so a falling price produces a gain on a short position.
 		if position.Equity && marketPrice >= 0 && averageCost > 0 &&
 			averageCost != ibapi.UNSET_FLOAT && !math.IsInf(averageCost, 0) {
+			position.AveragePrice = &domain.Money{Amount: decimal.NewFromFloat(averageCost), Currency: currency}
 			position.UnrealizedPL = &domain.Money{
 				Amount: position.Price.Amount.Sub(decimal.NewFromFloat(averageCost)).Mul(units), Currency: currency,
 			}

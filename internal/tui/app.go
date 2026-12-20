@@ -189,6 +189,12 @@ func (m Model) View() tea.View {
 			label += " · showing " + m.snapshot.FetchedAt.Format("15:04:05")
 		}
 		statusText = m.styles.warning.Render(label + " · " + m.err.Error())
+	case len(m.report.Failures) > 0:
+		parts := []string{"Updated " + m.snapshot.FetchedAt.Format("15:04:05")}
+		for _, failure := range m.report.Failures {
+			parts = append(parts, failure.Broker+" unavailable: "+clean(failure.Error))
+		}
+		statusText = m.styles.warning.Render(strings.Join(parts, " · "))
 	case !m.snapshot.FetchedAt.IsZero():
 		statusText = m.styles.muted.Render("Updated " + m.snapshot.FetchedAt.Format("15:04:05"))
 	}

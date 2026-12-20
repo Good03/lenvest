@@ -11,12 +11,12 @@ import (
 	"lenvest/internal/fx"
 )
 
-func TestRecordReloadsChronologicalSamplesWithTheirOwnRates(t *testing.T) {
+func TestStoreReloadsChronologicalSamplesWithTheirOwnRates(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sample history #1.sqlite")
 	at := time.Date(2026, 12, 8, 8, 0, 0, 0, time.UTC)
-	sample := func(at time.Time, rate int64) *Sample {
-		return &Sample{
+	sample := func(at time.Time, rate int64) Sample {
+		return Sample{
 			At:     at,
 			Totals: []domain.Money{{Amount: decimal.NewFromInt(90), Currency: "RUB"}},
 			Rates: fx.Rates{RublesPerUnit: map[string]decimal.Decimal{
@@ -24,12 +24,19 @@ func TestRecordReloadsChronologicalSamplesWithTheirOwnRates(t *testing.T) {
 			}},
 		}
 	}
-	for _, value := range []*Sample{sample(at.Add(time.Hour), 90), sample(at, 100), sample(at, 45)} {
-		if _, err := Record(ctx, path, value); err != nil {
+	store := NewStore(path)
+	for _, value := range []Sample{sample(at.Add(time.Hour), 90), sample(at, 100), sample(at, 45)} {
+		if err := store.Append(ctx, value); err != nil {
 			t.Fatal(err)
 		}
 	}
-	stored, err := Record(ctx, path, nil)
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened := NewStore(path)
+	defer reopened.Close()
+	stored, err := reopened.Recent(ctx, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,5 +48,8 @@ func TestRecordReloadsChronologicalSamplesWithTheirOwnRates(t *testing.T) {
 		if !ok || value.String() != want {
 			t.Errorf("snapshot %d: got %s, %v, want %s", i, value, ok, want)
 		}
+	}
+	if latest, err := reopened.Recent(ctx, 1); err != nil || len(latest) != 1 || !latest[0].At.Equal(at.Add(time.Hour)) {
+		t.Errorf("limit 1 did not return the newest sample: %+v, %v", latest, err)
 	}
 }
