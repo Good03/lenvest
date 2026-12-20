@@ -1,0 +1,193 @@
+openapi: 3.1.0
+info:
+  title: Lenvest API
+  version: 1.0.0
+  description: |
+    Read-only portfolio API served by `lenvest serve`. Amounts are decimal strings
+    with full precision; round them for display. A converted field (`value`,
+    `price_value`, ...) is null when no exchange rate exists for its currency.
+servers:
+  - url: http://127.0.0.1:8080
+security:
+  - bearer: []
+paths:
+  /v1/health:
+    get:
+      summary: Liveness check (no token needed)
+      security: []
+      responses:
+        "200":
+          description: Server is running
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, const: ok }
+                  source: { type: string }
+                  fetched_at: { type: string, format: date-time, description: Last successful refresh }
+  /v1/summary:
+    get:
+      summary: Portfolio total, unrealized P/L and account totals
+      parameters: [{ $ref: "#/components/parameters/currency" }]
+      responses:
+        "200": { $ref: "#/components/responses/Summary" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /v1/refresh:
+    post:
+      summary: Fetch fresh data now, bypassing the cache, and return the summary
+      parameters: [{ $ref: "#/components/parameters/currency" }]
+      responses:
+        "200": { $ref: "#/components/responses/Summary" }
+        "401": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /v1/accounts:
+    get:
+      summary: Accounts with their totals
+      parameters: [{ $ref: "#/components/parameters/currency" }]
+      responses:
+        "200":
+          description: Accounts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  accounts: { type: array, items: { $ref: "#/components/schemas/Account" } }
+                  failures: { type: array, items: { $ref: "#/components/schemas/Failure" } }
+        "401": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /v1/positions:
+    get:
+      summary: Holdings across accounts
+      parameters:
+        - { $ref: "#/components/parameters/currency" }
+        - name: account
+          in: query
+          description: Only this account, by ID or name (case-insensitive)
+          schema: { type: string }
+      responses:
+        "200":
+          description: Positions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  currency: { type: string }
+                  fetched_at: { type: string, format: date-time }
+                  positions:
+                    type: array
+                    items:
+                      allOf:
+                        - type: object
+                          properties:
+                            broker: { type: string }
+                            account_id: { type: string }
+                            account: { type: string }
+                        - $ref: "#/components/schemas/Position"
+                  failures: { type: array, items: { $ref: "#/components/schemas/Failure" } }
+        "401": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /v1/history:
+    get:
+      summary: Saved portfolio values, oldest first (does not contact brokers)
+      parameters:
+        - { $ref: "#/components/parameters/currency" }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 10000, default: 120 }
+      responses:
+        "200":
+          description: History
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  currency: { type: string }
+                  points:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        at: { type: string, format: date-time }
+                        value: { $ref: "#/components/schemas/NullableDecimal" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, description: "LENVEST_API_TOKEN" }
+  parameters:
+    currency:
+      name: currency
+      in: query
+      description: Reporting currency, a three-letter code
+      schema: { type: string, default: EUR, example: USD }
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: { type: string }
+    Summary:
+      description: Portfolio summary (accounts carry no positions)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Summary" }
+  schemas:
+    Decimal: { type: string, example: "14450.00" }
+    NullableDecimal: { type: [string, "null"], example: "14450.00" }
+    Money:
+      type: [object, "null"]
+      properties:
+        amount: { $ref: "#/components/schemas/Decimal" }
+        currency: { type: string }
+    Failure:
+      type: object
+      properties:
+        broker: { type: string }
+        error: { type: string }
+    Summary:
+      type: object
+      properties:
+        currency: { type: string }
+        fetched_at: { type: string, format: date-time }
+        rates_date: { type: string, format: date-time, description: Absent for demo rates }
+        total: { $ref: "#/components/schemas/NullableDecimal" }
+        partial: { type: boolean, description: A broker failed or some totals had no exchange rate }
+        failures: { type: array, items: { $ref: "#/components/schemas/Failure" } }
+        unrealized_pl:
+          type: object
+          properties:
+            amount: { $ref: "#/components/schemas/Decimal" }
+            positions: { type: integer, description: Stock and ETF positions }
+            available: { type: integer, description: Positions included in amount }
+        accounts: { type: array, items: { $ref: "#/components/schemas/Account" } }
+    Account:
+      type: object
+      properties:
+        broker: { type: string }
+        id: { type: string }
+        name: { type: string }
+        total: { $ref: "#/components/schemas/Money" }
+        value: { $ref: "#/components/schemas/Money" }
+    Position:
+      type: object
+      properties:
+        instrument_id: { type: string }
+        symbol: { type: string }
+        quantity: { $ref: "#/components/schemas/Decimal" }
+        equity: { type: boolean }
+        price: { $ref: "#/components/schemas/Money" }
+        price_value: { $ref: "#/components/schemas/Money" }
+        average_price: { $ref: "#/components/schemas/Money" }
+        average_price_value: { $ref: "#/components/schemas/Money" }
+        unrealized_pl: { $ref: "#/components/schemas/Money" }
+        unrealized_pl_value: { $ref: "#/components/schemas/Money" }
+        direction: { type: integer, enum: [-1, 0, 1], description: Price vs. previous saved quote }
