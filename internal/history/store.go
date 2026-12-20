@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -17,8 +18,6 @@ import (
 	"lenvest/internal/domain"
 	"lenvest/internal/fx"
 )
-
-const chartSamples = 120
 
 type Sample struct {
 	At     time.Time
@@ -39,16 +38,31 @@ func (s Sample) Value(currency string) (decimal.Decimal, bool) {
 	return total, len(s.Totals) > 0
 }
 
-func Record(ctx context.Context, path string, sample *Sample) ([]Sample, error) {
+// Store keeps portfolio samples in a SQLite file. The file is created and
+// opened on first use, so a missing or locked file only fails history calls.
+type Store struct {
+	path string
+	mu   sync.Mutex
+	db   *sql.DB
+}
+
+func NewStore(path string) *Store { return &Store{path: path} }
+
+func (s *Store) open(ctx context.Context) (*sql.DB, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.db != nil {
+		return s.db, nil
+	}
 	// Create private files on platforms that support POSIX file permissions.
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0600)
+	file, err := os.OpenFile(s.path, os.O_CREATE|os.O_WRONLY, 0600)
 	if err != nil {
 		return nil, err
 	}
 	if err := file.Close(); err != nil {
 		return nil, err
 	}
-	absolute, err := filepath.Abs(path)
+	absolute, err := filepath.Abs(s.path)
 	if err != nil {
 		return nil, err
 	}
@@ -61,26 +75,40 @@ func Record(ctx context.Context, path string, sample *Sample) ([]Sample, error) 
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
 	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS portfolio_history (
 		sampled_at INTEGER PRIMARY KEY,
 		valuation TEXT NOT NULL
 	)`); err != nil {
+		db.Close()
 		return nil, err
 	}
+	s.db = db
+	return db, nil
+}
 
-	if sample != nil {
-		data, err := json.Marshal(sample)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := db.ExecContext(ctx, `INSERT INTO portfolio_history (sampled_at, valuation)
-			VALUES (?, ?) ON CONFLICT(sampled_at) DO NOTHING`, sample.At.UnixMilli(), string(data)); err != nil {
-			return nil, err
-		}
+// Append saves a sample. A sample with the same timestamp as a saved one is ignored.
+func (s *Store) Append(ctx context.Context, sample Sample) error {
+	db, err := s.open(ctx)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(sample)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `INSERT INTO portfolio_history (sampled_at, valuation)
+		VALUES (?, ?) ON CONFLICT(sampled_at) DO NOTHING`, sample.At.UnixMilli(), string(data))
+	return err
+}
+
+// Recent returns up to limit of the latest samples, oldest first.
+func (s *Store) Recent(ctx context.Context, limit int) ([]Sample, error) {
+	db, err := s.open(ctx)
+	if err != nil {
+		return nil, err
 	}
 	rows, err := db.QueryContext(ctx, `SELECT valuation FROM portfolio_history
-		ORDER BY sampled_at DESC LIMIT ?`, chartSamples)
+		ORDER BY sampled_at DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -100,4 +128,15 @@ func Record(ctx context.Context, path string, sample *Sample) ([]Sample, error) 
 	}
 	slices.Reverse(samples)
 	return samples, rows.Err()
+}
+
+func (s *Store) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.db == nil {
+		return nil
+	}
+	err := s.db.Close()
+	s.db = nil
+	return err
 }

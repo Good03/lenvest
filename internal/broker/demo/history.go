@@ -2,6 +2,7 @@ package demo
 
 import (
 	"context"
+	"sync"
 
 	"github.com/shopspring/decimal"
 
@@ -18,10 +19,27 @@ func Rates(context.Context) (fx.Rates, error) {
 	}}, nil
 }
 
-func History(_ context.Context, latest *history.Sample) ([]history.Sample, error) {
-	if latest == nil {
+// History is an in-memory store that invents fictional earlier samples
+// around the latest one, so the demo chart and price arrows have data.
+type History struct {
+	mu     sync.Mutex
+	latest *history.Sample
+}
+
+func (h *History) Append(_ context.Context, sample history.Sample) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.latest = &sample
+	return nil
+}
+
+func (h *History) Recent(_ context.Context, limit int) ([]history.Sample, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.latest == nil {
 		return nil, nil
 	}
+	latest := *h.latest
 	values := []int64{12920, 13050, 13026, 13290, 13100, 13470, 13560, 13425, 13715, 13840, 13760, 14020, 14370, 14180, 14320}
 	samples := make([]history.Sample, 0, len(values)+1)
 	for i, value := range values {
@@ -40,5 +58,6 @@ func History(_ context.Context, latest *history.Sample) ([]history.Sample, error
 		quote.Price.Amount = quote.Price.Amount.Mul(decimal.RequireFromString(factor))
 		previous.Quotes = append(previous.Quotes, quote)
 	}
-	return append(samples, *latest), nil
+	samples = append(samples, latest)
+	return samples[max(0, len(samples)-limit):], nil
 }

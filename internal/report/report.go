@@ -31,11 +31,18 @@ type Report struct {
 	FetchedAt time.Time `json:"fetched_at"`
 	// Total is nil when no account total could be converted.
 	Total *decimal.Decimal `json:"total"`
-	// Partial is true when some, but not all, account totals were converted.
+	// Partial is true when a broker failed or only some account totals were converted.
 	Partial    bool           `json:"partial"`
+	Failures   []Failure      `json:"failures"`
 	Unrealized Unrealized     `json:"unrealized_pl"`
 	Accounts   []Account      `json:"accounts"`
 	History    []HistoryPoint `json:"history"`
+}
+
+// Failure names a broker whose accounts are missing from the report.
+type Failure struct {
+	Broker string `json:"broker"`
+	Error  string `json:"error"`
 }
 
 // Unrealized sums the converted unrealized P/L of stock and ETF positions.
@@ -67,6 +74,8 @@ type Position struct {
 	// Price and UnrealizedPL are native; the *Value fields are converted and nil without a rate.
 	Price             *Money `json:"price"`
 	PriceValue        *Money `json:"price_value"`
+	AveragePrice      *Money `json:"average_price"`
+	AveragePriceValue *Money `json:"average_price_value"`
 	UnrealizedPL      *Money `json:"unrealized_pl"`
 	UnrealizedPLValue *Money `json:"unrealized_pl_value"`
 	// Direction compares the native price with the latest earlier saved quote: 1 up, -1 down, 0 unknown or flat.
@@ -82,6 +91,9 @@ type HistoryPoint struct {
 // Build values the input in currency.
 func Build(in Input, currency string) Report {
 	r := Report{Currency: currency, FetchedAt: in.Snapshot.FetchedAt}
+	for _, failure := range in.Snapshot.Failures {
+		r.Failures = append(r.Failures, Failure{Broker: failure.Broker, Error: failure.Err.Error()})
+	}
 	for _, sample := range in.History {
 		point := HistoryPoint{At: sample.At}
 		if value, ok := sample.Value(currency); ok {
@@ -107,6 +119,8 @@ func Build(in Input, currency string) Report {
 				InstrumentID: position.InstrumentID, Symbol: position.Symbol,
 				Quantity: position.Quantity, Equity: position.Equity,
 				Price: money(position.Price), PriceValue: money(in.Rates.Convert(position.Price, currency)),
+				AveragePrice:      money(position.AveragePrice),
+				AveragePriceValue: money(in.Rates.Convert(position.AveragePrice, currency)),
 			}
 			if position.Equity {
 				r.Unrealized.Positions++
@@ -124,7 +138,7 @@ func Build(in Input, currency string) Report {
 	}
 	if available > 0 {
 		r.Total = &total
-		r.Partial = available < len(in.Snapshot.Accounts)
+		r.Partial = available < len(in.Snapshot.Accounts) || len(r.Failures) > 0
 	}
 	return r
 }

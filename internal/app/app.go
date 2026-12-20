@@ -3,9 +3,11 @@
 package app
 
 import (
-	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"time"
 
 	"lenvest/internal/broker/demo"
 	"lenvest/internal/broker/ibkr"
@@ -23,9 +25,14 @@ type Config struct {
 	Source       string
 	IBKRPort     int
 	IBKRClientID int64
-	// EnvPath is the .env file read for TINVEST_TOKEN when the environment does not set it.
-	EnvPath string
+	// DataDir holds .env and the history files. Empty means the working directory.
+	DataDir string
+	// MinRecordInterval is passed to service.Dashboard. Zero saves history on every refresh.
+	MinRecordInterval time.Duration
 }
+
+// RatesTTL is how long Bank of Russia rates are reused. The feed changes once a day.
+const RatesTTL = time.Hour
 
 // App is a configured portfolio source. Close it to release broker connections.
 type App struct {
@@ -33,22 +40,30 @@ type App struct {
 	// Label describes the source for display, such as "IBKR :4002 · read only".
 	Label   string
 	brokers []domain.Broker
+	store   *history.Store
 }
 
 func Open(cfg Config) (*App, error) {
 	a := &App{}
+	dataDir := cfg.DataDir
+	if dataDir == "" {
+		dataDir = "."
+	}
 	rateSource := demo.Rates
-	recordHistory := demo.History
+	var historyStore service.HistoryStore = &demo.History{}
 	switch cfg.Source {
 	case "demo":
 		a.brokers = demo.Brokers()
 		a.Label = "Demo · fictional data"
 	case "tinvest", "tinvest-sandbox", "ibkr", "combined":
-		rateSource = fx.BankOfRussia
+		if err := os.MkdirAll(dataDir, 0700); err != nil {
+			return nil, fmt.Errorf("create data directory: %w", err)
+		}
+		rateSource = (&fx.Cache{Fetch: fx.BankOfRussia, TTL: RatesTTL}).Rates
 		historyPath := "lenvest-history.sqlite"
 		if cfg.Source != "ibkr" {
 			sandbox := cfg.Source == "tinvest-sandbox"
-			token, err := loadTInvestToken(cfg.EnvPath)
+			token, err := loadTInvestToken(filepath.Join(dataDir, ".env"))
 			if err != nil {
 				return nil, err
 			}
@@ -76,23 +91,26 @@ func Open(cfg Config) (*App, error) {
 			}
 			historyPath = fmt.Sprintf("lenvest-history-%s-%d.sqlite", cfg.Source, cfg.IBKRPort)
 		}
-		recordHistory = func(ctx context.Context, sample *history.Sample) ([]history.Sample, error) {
-			return history.Record(ctx, historyPath, sample)
-		}
+		a.store = history.NewStore(filepath.Join(dataDir, historyPath))
+		historyStore = a.store
 	default:
 		return nil, fmt.Errorf("unknown source %q (use %s)", cfg.Source, Sources)
 	}
 
 	a.Dashboard = service.Dashboard{
-		Portfolio:     service.Portfolio{Brokers: a.brokers},
-		Rates:         rateSource,
-		RecordHistory: recordHistory,
+		Portfolio:         service.Portfolio{Brokers: a.brokers},
+		Rates:             rateSource,
+		History:           historyStore,
+		MinRecordInterval: cfg.MinRecordInterval,
 	}
 	return a, nil
 }
 
 func (a *App) Close() error {
 	var errs []error
+	if a.store != nil {
+		errs = append(errs, a.store.Close())
+	}
 	for _, broker := range a.brokers {
 		errs = append(errs, broker.Close())
 	}

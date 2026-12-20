@@ -109,6 +109,9 @@ func mapPortfolio(response *pb.PortfolioResponse) domain.Portfolio {
 			Price:        money(item.GetCurrentPrice()),
 			Equity:       kind == "share" || kind == "etf",
 		}
+		if position.Equity {
+			position.AveragePrice = money(item.GetAveragePositionPrice())
+		}
 		if yield := item.GetExpectedYield(); position.Equity && yield != nil {
 			currency := position.Price
 			if currency == nil {
