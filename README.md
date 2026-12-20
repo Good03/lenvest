@@ -42,6 +42,28 @@ Every command accepts `-source`, `-ibkr-port`, `-ibkr-client-id` and `-data-dir`
 
 The exit code is 0 on success and 1 on an error. It is 2 when the output is incomplete, such as when one broker, the exchange rates or the history file was unavailable. Warnings go to standard error.
 
+## HTTP API
+
+`lenvest serve` starts a read-only JSON API for scripts and bots, such as a Telegram bot. Set `LENVEST_API_TOKEN` to a random string of at least 16 characters, in the environment or in `.env` in the data directory. Clients send it as `Authorization: Bearer <token>`.
+
+```powershell
+.\lenvest.exe serve -source combined -ibkr-port 4001
+curl -H "Authorization: Bearer $env:LENVEST_API_TOKEN" "http://127.0.0.1:8080/v1/summary?currency=USD"
+```
+
+| Route | Returns |
+| --- | --- |
+| `GET /v1/health` | Status and last refresh time, no token needed |
+| `GET /v1/summary` | Total, unrealized P/L, account totals |
+| `GET /v1/accounts` | Accounts and their totals |
+| `GET /v1/positions?account=` | Holdings |
+| `GET /v1/history?limit=` | Saved values, read from the history file |
+| `POST /v1/refresh` | Fresh data now, bypassing the cache |
+
+Every data route takes `?currency=EUR|USD|RUB`. The full contract is in [api/openapi.yaml](api/openapi.yaml).
+
+The server listens on `127.0.0.1:8080` by default (`-addr`). Keep it on localhost, or behind a private network such as Tailscale, because it serves your portfolio. Responses are cached for `-cache-ttl` (default 1m). The server refreshes and saves a history snapshot every `-record-every` (default 1h), whether or not clients call it. Its default IBKR client ID is 2, so it can run next to the dashboard.
+
 ## Interactive Brokers
 
 Sign in to IB Gateway on the same machine and leave it running. In the Gateway API settings, enable read-only access and check the socket port. Lenvest connects to `127.0.0.1` using the TWS socket API. IBKR credentials stay in Gateway.

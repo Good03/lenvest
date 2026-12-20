@@ -34,6 +34,7 @@ Commands:
   positions  Holdings with quantity, price, average price and P/L
   history    Saved portfolio values, without contacting brokers
   record     Fetch the portfolio once and save it to history
+  serve      Read-only JSON API for scripts and bots (needs LENVEST_API_TOKEN)
 
 Run "lenvest <command> -help" for the flags of a command.
 Exit codes: 0 success, 1 error, 2 partial result.
@@ -61,10 +62,14 @@ type commonFlags struct {
 }
 
 func newFlags(name string, output bool) *commonFlags {
+	return newFlagsWithClientID(name, output, 1)
+}
+
+func newFlagsWithClientID(name string, output bool, ibkrClientID int64) *commonFlags {
 	f := &commonFlags{set: flag.NewFlagSet("lenvest "+name, flag.ContinueOnError)}
 	f.set.StringVar(&f.source, "source", "demo", "portfolio source: "+app.Sources)
 	f.set.IntVar(&f.ibkrPort, "ibkr-port", 4002, "local IBKR socket port")
-	f.set.Int64Var(&f.ibkrClientID, "ibkr-client-id", 1, "IBKR API client ID")
+	f.set.Int64Var(&f.ibkrClientID, "ibkr-client-id", ibkrClientID, "IBKR API client ID")
 	f.set.StringVar(&f.dataDir, "data-dir", envOr("LENVEST_DATA_DIR", "."), "directory for .env and history files (env LENVEST_DATA_DIR)")
 	if output {
 		f.set.StringVar(&f.currency, "currency", "EUR", "reporting currency: EUR, USD or RUB")
@@ -88,8 +93,13 @@ func (f *commonFlags) parse(args []string) error {
 }
 
 func (f *commonFlags) open() (*app.App, error) {
+	return f.openWith(0)
+}
+
+func (f *commonFlags) openWith(minRecordInterval time.Duration) (*app.App, error) {
 	return app.Open(app.Config{
 		Source: f.source, IBKRPort: f.ibkrPort, IBKRClientID: f.ibkrClientID, DataDir: f.dataDir,
+		MinRecordInterval: minRecordInterval,
 	})
 }
 
@@ -105,6 +115,8 @@ func run(args []string, stdout io.Writer) error {
 		return runReport(command, args, stdout)
 	case "history":
 		return runHistory(args, stdout)
+	case "serve":
+		return runServe(args, stdout)
 	case "help":
 		fmt.Fprint(stdout, usage)
 		return nil
