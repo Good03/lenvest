@@ -22,6 +22,26 @@ The History chart plots portfolio values at the time of each refresh, including 
 
 Lenvest embeds the Russian Trusted Root CA for the T-Investments TLS connection. T-Bank documents this requirement in its [connection guide](https://developer.tbank.ru/invest/intro/developer/network). The bundled [certificate](https://crt.sh/?id=6316640888) has SHA-256 fingerprint `D26D2D0231B7C39F92CC738512BA54103519E4405D68B5BD703E9788CA8ECF31`.
 
+## Command line
+
+Running `lenvest` with no command opens the interactive dashboard. These commands print once and exit, so you can use them in scripts and scheduled tasks:
+
+| Command | Output |
+| --- | --- |
+| `lenvest summary` | Portfolio value, unrealized P/L and account totals |
+| `lenvest positions [-account <id or name>]` | Holdings with quantity, price, average price and P/L |
+| `lenvest history [-limit 120]` | Saved portfolio values, read from the history file without contacting brokers |
+| `lenvest record` | Fetches the portfolio once and saves it to history |
+
+Every command accepts `-source`, `-ibkr-port`, `-ibkr-client-id` and `-data-dir`. The commands that print also accept `-currency EUR|USD|RUB` and `-format text|json`. JSON amounts are strings, so they keep full decimal precision.
+
+```powershell
+.\lenvest.exe summary -source combined -ibkr-port 4001 -currency USD
+.\lenvest.exe positions -source tinvest -format json
+```
+
+The exit code is 0 on success and 1 on an error. It is 2 when the output is incomplete, such as when one broker, the exchange rates or the history file was unavailable. Warnings go to standard error.
+
 ## Interactive Brokers
 
 Sign in to IB Gateway on the same machine and leave it running. In the Gateway API settings, enable read-only access and check the socket port. Lenvest connects to `127.0.0.1` using the TWS socket API. IBKR credentials stay in Gateway.
